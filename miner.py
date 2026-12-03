@@ -96,7 +96,31 @@ _HEDGE_WORDS = (
     "may refer", "may be", "or typo", "typo",
 )
 
+# "空释义"：这些话等于在说「我不知道」，没有给出任何实义。
+# 真机翻车案例「差差比效应」= 「群内用来形容某种难以明说的梗或现象的
+# 专属说法，局外人无法理解具体所指」——通篇是同义反复，把"我不知道"
+# 包装成了释义。这类必须整条丢弃，否则等于往库里塞垃圾。
+_EMPTY_MEANING_PHRASES = (
+    "难以明说", "难以说明", "不好明说", "说不清", "说不明白", "说不准",
+    "无法理解", "无法明说", "无法解释", "无法确定", "不清楚", "不明其意",
+    "局外人无法", "外人无法", "非玩家无法", "普通人无法",
+    "专属说法", "特有的说法", "特定说法", "群内说法", "独有说法",
+    "某种现象", "某种梗", "某种东西", "某种说法", "某些事物", "某些东西",
+    "具体所指", "只能意会", "意会不可言传",
+)
+
 _MAX_MEANING_LEN = 80  # 一句话说清，不是小作文
+
+# 释义里至少要有这么多"实义字"（去掉词条本身、虚词、标点后）。
+# 「某游戏的角色」这类只够说明是个名词，凑不够 6 个实义字。
+_MIN_MEANING_SUBSTANCE = 3
+
+# 判断"实义"时忽略的常见虚词/套话
+_MEANING_FILLER = set(
+    "的了是在和就都也很到说要去你会着没看好这那他她它们吗吧呢啊哦嗯呀哈"
+    "那什么来对把让被给从还比得过可为以而但或如与等及其之"
+    "指是即为一种某个群体内部使用称叫做"
+)
 
 
 def term_shape_ok(term: str) -> bool:
@@ -118,15 +142,63 @@ def term_shape_ok(term: str) -> bool:
     return True
 
 
+def _meaning_substance(meaning: str) -> int:
+    """数一数释义里有多少"实义字"（去掉虚词/标点/套话）。
+
+    用来拦「某种东西」「某个角色」这类只有壳没有肉的释义。
+    """
+    n = 0
+    for ch in meaning or "":
+        if ch.isspace() or not ("\u4e00" <= ch <= "\u9fff" or ch.isalnum()):
+            continue
+        if ch in _MEANING_FILLER:
+            continue
+        n += 1
+    return n
+
+
 def meaning_ok(meaning: str) -> bool:
-    """释义门禁：非空、够短、不含推测措辞。"""
+    """释义门禁：非空、够短、不含推测措辞、不得是同义反复的废话。"""
     m = " ".join((meaning or "").split())
     if not m or len(m) > _MAX_MEANING_LEN:
         return False
     low = m.lower()
     if any(hedge in low for hedge in _HEDGE_WORDS):
         return False
+    # 「难以明说 / 局外人无法理解 / 某种说法」= 把"我不知道"包装成释义
+    if any(p in m for p in _EMPTY_MEANING_PHRASES):
+        return False
+    # 实义字太少 → 只说了"这是个词"，没说什么意思
+    if _meaning_substance(m) < _MIN_MEANING_SUBSTANCE:
+        return False
     return True
+
+
+def quote_has_context(term: str, quote: str) -> bool:
+    """例句必须给词条提供语境，不能只是把词单独重复一遍。
+
+    真机翻车案例：「差差比效应」的例句是「倪倪倪倪Trace: 差差比效应」——
+    剥掉发言人前缀和词本身后**一个字都不剩**。模型没有任何语境可依，
+    却照样编出了释义。这种例句应当直接判为无效证据。
+
+    「打瓦被对面狠狠抽陀螺了」剥掉「抽陀螺」还剩「打瓦被对面狠狠了」，
+    有语境，通过。
+    """
+    body = _normalize_ws(quote)
+    if not body or not term:
+        return False
+    # 去掉「昵称: 」这类发言人前缀
+    if ":" in body:
+        body = body.split(":", 1)[1]
+    elif "：" in body:
+        body = body.split("：", 1)[1]
+    rest = body.replace(term, "")
+    # 去掉空白与标点，只数真正有内容的字
+    solid = "".join(
+        ch for ch in rest
+        if not ch.isspace() and ("\u4e00" <= ch <= "\u9fff" or ch.isalnum())
+    )
+    return len(solid) >= 3
 
 
 def _normalize_ws(text: str) -> str:
@@ -254,6 +326,10 @@ class JargonMiner:
                 term.lower() in quote.lower()
             ):
                 logger.debug(f"[黑话] 例句无法在聊天记录中核验，丢弃: {term!r}")
+                continue
+            # 例句还得提供语境：只有「词」本身等于没有证据（差差比效应翻车点）
+            if not quote_has_context(term, quote):
+                logger.debug(f"[黑话] 例句没有语境，无法支撑释义，丢弃: {term!r}")
                 continue
             # 频次门禁：只收反复出现的词，一次性的噪音不收
             if window_low.count(term.lower()) < self.min_occurrences:

@@ -12,6 +12,7 @@ from miner import (  # noqa: E402
     JargonMiner,
     meaning_ok,
     parse_llm_json,
+    quote_has_context,
     quote_in_window,
     term_shape_ok,
 )
@@ -61,6 +62,32 @@ check("reject 我猜是", not meaning_ok("我猜是某个游戏"))
 check("reject 估计是", not meaning_ok("估计是 A 的意思"))
 check("reject 看起来像", not meaning_ok("看起来像是梗"))
 check("reject 说不定", not meaning_ok("说不定是个谐音"))
+
+# ---------- 释义门禁：把"我不知道"包装成释义的废话 ----------
+# 真机翻车案例：差差比效应的释义通篇同义反复，没有一个实义信息
+check(
+    "reject 同义反复",
+    not meaning_ok("群内用来形容某种难以明说的梗或现象的专属说法，局外人无法理解具体所指"),
+)
+check("reject 局外人无法", not meaning_ok("群内对某游戏角色的昵称，局外人无法联想到是指游戏角色"))
+check("reject 非玩家无法", not meaning_ok("CS等射击游戏中争抢狙击枪位，非玩家无法理解具体含义"))
+check("reject 某种东西", not meaning_ok("某种东西"))
+check("reject 某个角色", not meaning_ok("某个角色"))
+check("reject 一种说法", not meaning_ok("一种说法"))
+# 有实义的必须留下
+check("accept 实义短句", meaning_ok("入场券的黑话"))
+check("accept 谐音释义", meaning_ok("谐音打死，指杀死或弄死"))
+check("accept 带细节", meaning_ok("游戏中某种带红色标记的机甲/角色类型"))
+
+# ---------- 证据门禁：例句必须提供语境 ----------
+# 只把词重复一遍 = 没有证据。模型只能靠猜，猜出来的释义就是垃圾。
+check("reject 例句只有词", not quote_has_context("差差比效应", "倪倪倪倪Trace: 差差比效应"))
+check("reject 例句只有词2", not quote_has_context("大蒜", "某人: 大蒜"))
+check("reject 例句只有词3", not quote_has_context("打胶", "打胶"))
+check("accept 例句有语境", quote_has_context("抽陀螺", "遥妈: 打瓦被对面狠狠抽陀螺了"))
+check("accept 例句有语境2", quote_has_context("声骸", "小克: 想锄新声骸的"))
+check("accept 例句有语境3", quote_has_context("抛瓦", "甲: 抛瓦不够啊"))
+check("reject 空例句", not quote_has_context("抛瓦", ""))
 
 # ---------- 证据校验 ----------
 win = " ".join(["甲: 你这抛瓦不够啊", "乙: 抛瓦这块还得练"])
