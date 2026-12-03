@@ -107,7 +107,14 @@ _EMPTY_MEANING_PHRASES = (
     "专属说法", "特有的说法", "特定说法", "群内说法", "独有说法",
     "某种现象", "某种梗", "某种东西", "某种说法", "某些事物", "某些东西",
     "具体所指", "只能意会", "意会不可言传",
+    # 注意："某个X/某台Y" 这类不在本列表——它们是否成立取决于有没有
+    # 补充信息，由下方 _VAGUE_REF_RE 的信息量判据统一处理，避免误杀
+    # 「某台机体的俗称，特点是上限高下限低」这种带有效描述的条目。
+    "仅群内玩家知晓", "需群内共识", "只有群内",
 )
+
+# "某个X/某台Y"这类空泛指代的形态（判据配合剩余信息量）
+_VAGUE_REF_RE = re.compile(r"某[个些台款张位支所](?:游戏|角色|机体|玩家|成员|AI|战队|图|机甲|Boss|敌人)?")
 
 _MAX_MEANING_LEN = 80  # 一句话说清，不是小作文
 
@@ -168,6 +175,18 @@ def meaning_ok(meaning: str) -> bool:
     # 「难以明说 / 局外人无法理解 / 某种说法」= 把"我不知道"包装成释义
     if any(p in m for p in _EMPTY_MEANING_PHRASES):
         return False
+    # 释义主体是"某个X"却不给具体所指 → 空话。
+    # 判据只一条：去掉空泛指代和套话后，还剩多少**真正的描述信息**。
+    # 例：
+    #   "群内对某台机体的俗称"                    → 剩 0，拦
+    #   "游戏中某个会释放弹幕的Boss的简称"        → 剩"会释放弹幕"，留
+    #   "某台机体的俗称，特点是上限高下限低"      → 剩"上限高下限低"，留
+    if _VAGUE_REF_RE.search(m):
+        residue = _VAGUE_REF_RE.sub("", m)
+        residue = re.sub(r"[的群内指是中那这个一/｜]", "", residue)
+        residue = re.sub(r"(戏称|俗称|简称|昵称|称呼|代称|绰号|叫法|名称|圈内|玩家|共识|知晓)", "", residue)
+        if len(residue.strip(" ，。；、")) < 5:
+            return False
     # 实义字太少 → 只说了"这是个词"，没说什么意思
     if _meaning_substance(m) < _MIN_MEANING_SUBSTANCE:
         return False

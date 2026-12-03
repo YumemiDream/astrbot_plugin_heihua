@@ -70,6 +70,15 @@ check(
     not meaning_ok("群内用来形容某种难以明说的梗或现象的专属说法，局外人无法理解具体所指"),
 )
 check("reject 局外人无法", not meaning_ok("群内对某游戏角色的昵称，局外人无法联想到是指游戏角色"))
+
+# 纯空泛指代：说"某个角色"却不说哪个，等于没解释（清理 805 条时的主要问题）
+for m in ("群内对某位玩家/某角色的戏称",
+          "游戏内某台机甲的圈内昵称", "某款游戏的名称（缩略叫法）"):
+    check(f"reject 空泛指代 {m[:10]}", not meaning_ok(m))
+# 但带补充信息的要留（说了用途/特征）
+check("accept 有补充的某X", meaning_ok("群内指某游戏中的机甲，会滚动和抛石，让对手难以应对"))
+check("accept 有补充的某X2", meaning_ok("某角色的谐音代号，拥有5秒全防时限盾"))
+check("accept 拟人化描述", meaning_ok("群内对某台机体被拟人化的昵称"))
 check("reject 非玩家无法", not meaning_ok("CS等射击游戏中争抢狙击枪位，非玩家无法理解具体含义"))
 check("reject 某种东西", not meaning_ok("某种东西"))
 check("reject 某个角色", not meaning_ok("某个角色"))
